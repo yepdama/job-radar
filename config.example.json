@@ -1,0 +1,98 @@
+{
+  "candidate": {
+    "name": "Your Name",
+    "email": "your_email@example.com",
+    "phone": "+91 0000000000",
+    "education": "Your Degree / University",
+    "current_company": "Your Current Company",
+    "current_title": "Software Engineer (Backend)",
+    "years_of_experience": 3.0,
+    "target_seniority": ["SDE-2", "Software Engineer II", "Senior Software Engineer", "Backend Engineer", "MTS"]
+  },
+  "target_roles": [
+    "Software Engineer",
+    "Software Engineer II",
+    "SDE II",
+    "SDE 2",
+    "Backend Engineer",
+    "Senior Software Engineer",
+    "Software Development Engineer",
+    "Member of Technical Staff",
+    "MTS",
+    "Distributed Systems Engineer",
+    "Cloud Engineer",
+    "AI Platform Engineer"
+  ],
+  "positive_keywords": [
+    "java",
+    "spring",
+    "spring boot",
+    "spring webflux",
+    "reactive",
+    "r2dbc",
+    "microservices",
+    "kafka",
+    "redis",
+    "distributed systems",
+    "event-driven",
+    "aws",
+    "dynamodb",
+    "mysql",
+    "concurrency",
+    "multithreading",
+    "caching",
+    "high throughput",
+    "rest api",
+    "python",
+    "fastapi",
+    "mcp",
+    "langgraph",
+    "llm"
+  ],
+  "preferred_locations": [
+    "Noida",
+    "Gurgaon",
+    "Gurugram",
+    "Delhi NCR",
+    "Bangalore",
+    "Bengaluru",
+    "Hyderabad",
+    "Pune",
+    "Mumbai",
+    "Chennai",
+    "Remote",
+    "India"
+  ],
+  "min_relevance_score": 45.0,
+  "greenhouse_companies": [
+    {"name": "Rubrik", "token": "rubrik"},
+    {"name": "MongoDB", "token": "mongodb"},
+    {"name": "Cloudflare", "token": "cloudflare"},
+    {"name": "Elastic", "token": "elastic"},
+    {"name": "Okta", "token": "okta"},
+    {"name": "Databricks", "token": "databricks"},
+    {"name": "Stripe", "token": "stripe"},
+    {"name": "Coinbase", "token": "coinbase"},
+    {"name": "Airbnb", "token": "airbnb"},
+    {"name": "Figma", "token": "figma"},
+    {"name": "Reddit", "token": "reddit"},
+    {"name": "Pinterest", "token": "pinterest"},
+    {"name": "Robinhood", "token": "robinhood"},
+    {"name": "GitLab", "token": "gitlab"},
+    {"name": "Brex", "token": "brex"}
+  ],
+  "lever_companies": [
+    {"name": "Spotify", "token": "spotify"}
+  ],
+  "notifications": {
+    "telegram": {
+      "enabled": false
+    },
+    "discord": {
+      "enabled": false
+    },
+    "email": {
+      "enabled": false
+    }
+  }
+}
