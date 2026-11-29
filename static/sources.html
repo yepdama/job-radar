@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sources · Job Radar</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="sources">
+  <div class="layout">
+    <nav aria-label="Main">
+      <div class="brand">Job Radar</div>
+      <a href="/">Overview</a>
+      <a href="/jobs">Jobs</a>
+      <a href="/applications">Applications</a>
+      <a href="/sources" aria-current="page">Sources</a>
+      <a href="/tools">Tools</a>
+    </nav>
+    <main>
+      <h1>Sources</h1>
+      <p class="sub">The latest scan result for each company. Problems are listed first.</p>
+      <div class="notice" id="error" role="alert" hidden></div>
+    <div class="panel" id="list"></div>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

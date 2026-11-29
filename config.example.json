@@ -81,6 +81,17 @@
     {"name": "GitLab", "token": "gitlab"},
     {"name": "Brex", "token": "brex"}
   ],
+  "ashby_companies": [
+    {"name": "OpenAI", "token": "openai"},
+    {"name": "Notion", "token": "notion"},
+    {"name": "Snowflake", "token": "snowflake"},
+    {"name": "Cursor", "token": "cursor"},
+    {"name": "Sarvam", "token": "sarvam"},
+    {"name": "Atlan", "token": "atlan"},
+    {"name": "ClickHouse", "token": "clickhouse"},
+    {"name": "Harvey", "token": "harvey"},
+    {"name": "Anyscale", "token": "anyscale"}
+  ],
   "lever_companies": [
     {"name": "Spotify", "token": "spotify"}
   ],

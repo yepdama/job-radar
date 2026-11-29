@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jobs · Job Radar</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="jobs">
+  <div class="layout">
+    <nav aria-label="Main">
+      <div class="brand">Job Radar</div>
+      <a href="/">Overview</a>
+      <a href="/jobs" aria-current="page">Jobs</a>
+      <a href="/applications">Applications</a>
+      <a href="/sources">Sources</a>
+      <a href="/tools">Tools</a>
+    </nav>
+    <main>
+      <h1>Jobs</h1>
+      <p class="sub">Search and sort every matched opening.</p>
+      <div class="notice" id="error" role="alert" hidden></div>
+    <div class="filters">
+      <label class="grow">Search
+        <input id="search" type="search" placeholder="Title, skill or location">
+      </label>
+      <label>Company
+        <select id="company">
+          <option value="all">All companies</option>
+        </select>
+      </label>
+      <label>Status
+        <select id="status">
+          <option value="new">New</option>
+          <option value="applied">Applied</option>
+          <option value="interviewing">Interviewing</option>
+          <option value="archived">Archived</option>
+          <option value="expired">Expired</option>
+          <option value="all">All</option>
+        </select>
+      </label>
+      <label>Score
+        <select id="min_score">
+          <option value="45">45 and up</option>
+          <option value="60">60 and up</option>
+          <option value="70">70 and up</option>
+          <option value="85">85 and up</option>
+          <option value="0">Any</option>
+        </select>
+      </label>
+      <label>Sort
+        <select id="sort_by">
+          <option value="score">Best match</option>
+          <option value="newest">Newest</option>
+        </select>
+      </label>
+    </div>
+    <div class="panel" id="list"></div>
+    <div class="pager">
+      <button id="prev">Previous</button>
+      <span class="meta" id="count"></span>
+      <button id="next">Next</button>
+    </div>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

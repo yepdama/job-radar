@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tools · Job Radar</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="tools">
+  <div class="layout">
+    <nav aria-label="Main">
+      <div class="brand">Job Radar</div>
+      <a href="/">Overview</a>
+      <a href="/jobs">Jobs</a>
+      <a href="/applications">Applications</a>
+      <a href="/sources">Sources</a>
+      <a href="/tools" aria-current="page">Tools</a>
+    </nav>
+    <main>
+      <h1>Tools</h1>
+      <p class="sub">Maintenance actions.</p>
+      <div class="notice" id="error" role="alert" hidden></div>
+    <div class="panel">
+      <div class="tool">
+        <div>
+          <b>Scan now</b>
+          <div class="meta">Reads every company board. Takes a few minutes.</div>
+        </div>
+        <button id="scan" class="primary">Run scan</button>
+      </div>
+      <div class="tool">
+        <div>
+          <b>Check job links</b>
+          <div class="meta">Marks closed postings as expired.</div>
+        </div>
+        <button id="verify">Check links</button>
+      </div>
+      <div class="tool">
+        <div>
+          <b>Clean up</b>
+          <div class="meta">Deletes jobs older than 90 days, except applied and interviewing.</div>
+        </div>
+        <button id="cleanup">Delete old jobs</button>
+      </div>
+      <div class="tool">
+        <div>
+          <b>Stop the dashboard</b>
+          <div class="meta">The daily scheduled scan is not affected.</div>
+        </div>
+        <button id="stop">Stop dashboard</button>
+      </div>
+    </div>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

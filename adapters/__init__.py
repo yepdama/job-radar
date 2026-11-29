@@ -7,6 +7,7 @@ from adapters.adobe import AdobeAdapter
 from adapters.microsoft import MicrosoftAdapter
 from adapters.greenhouse import GenericGreenhouseAdapter
 from adapters.lever import GenericLeverAdapter
+from adapters.ashby import GenericAshbyAdapter
 
 __all__ = [
     "BaseJobAdapter",
@@ -17,5 +18,6 @@ __all__ = [
     "AdobeAdapter",
     "MicrosoftAdapter",
     "GenericGreenhouseAdapter",
-    "GenericLeverAdapter"
+    "GenericLeverAdapter",
+    "GenericAshbyAdapter"
 ]

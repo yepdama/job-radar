@@ -1,14 +1,13 @@
-import logging
 import requests
 from typing import List
 from models import JobListing
 from adapters.base import BaseJobAdapter
 
-logger = logging.getLogger(__name__)
-
 
 class GenericLeverAdapter(BaseJobAdapter):
     """Reusable adapter for any company hosted on Lever ATS."""
+
+    full_board = True
 
     def __init__(self, company_name: str, site_id: str):
         super().__init__(company_name)
@@ -22,40 +21,38 @@ class GenericLeverAdapter(BaseJobAdapter):
             "Accept": "application/json"
         }
 
-        try:
-            resp = requests.get(self.base_url, headers=headers, timeout=15)
-            if resp.status_code == 404:
-                return results
-            resp.raise_for_status()
+        resp = requests.get(self.base_url, headers=headers, timeout=15)
+        resp.raise_for_status()
 
-            postings = resp.json()
-            if not isinstance(postings, list):
-                return results
+        postings = resp.json()
+        if not isinstance(postings, list):
+            raise ValueError(f"Unexpected Lever response for {self.site_id}")
 
-            for p in postings:
-                job_id = str(p.get("id"))
-                title = p.get("text", "")
-                categories = p.get("categories", {})
-                loc = categories.get("location", "")
-                team = categories.get("team") or categories.get("department", "")
-                apply_url = p.get("hostedUrl", "")
-                created_at = str(p.get("createdAt", ""))
-                description = p.get("descriptionPlain", "")
+        for p in postings:
+            job_id = str(p.get("id"))
+            title = p.get("text", "")
+            categories = p.get("categories", {})
+            loc = categories.get("location", "")
+            team = categories.get("team") or categories.get("department", "")
+            apply_url = p.get("hostedUrl", "")
+            created_at = str(p.get("createdAt", ""))
+            description = p.get("descriptionPlain", "")
+            # Requirements usually live in "lists", separate from the description
+            sections = [f"{s.get('text', '')}\n{s.get('content', '')}" for s in p.get("lists") or []]
+            full_text = "\n".join([description, *sections, p.get("additionalPlain") or ""])
 
-                results.append(
-                    JobListing(
-                        id=job_id,
-                        company=self.company_name,
-                        title=title,
-                        location=loc,
-                        url=apply_url,
-                        posted_date=created_at,
-                        description_snippet=description[:300] if description else "",
-                        full_description=description,
-                        team=team
-                    )
+            results.append(
+                JobListing(
+                    id=job_id,
+                    company=self.company_name,
+                    title=title,
+                    location=loc,
+                    url=apply_url,
+                    posted_date=created_at,
+                    description_snippet=description[:300] if description else "",
+                    full_description=full_text,
+                    team=team
                 )
-        except Exception as e:
-            logger.error(f"Error fetching Lever jobs for {self.company_name}: {e}")
+            )
 
         return results

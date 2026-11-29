@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overview · Job Radar</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-page="overview">
+  <div class="layout">
+    <nav aria-label="Main">
+      <div class="brand">Job Radar</div>
+      <a href="/" aria-current="page">Overview</a>
+      <a href="/jobs">Jobs</a>
+      <a href="/applications">Applications</a>
+      <a href="/sources">Sources</a>
+      <a href="/tools">Tools</a>
+    </nav>
+    <main>
+      <h1>Overview</h1>
+      <p class="sub">Where your search stands.</p>
+      <div class="notice" id="error" role="alert" hidden></div>
+    <div class="stats" id="stats"></div>
+    <h2>Newest matches</h2>
+    <div class="panel" id="latest"></div>
+    <p><a href="/jobs">See all jobs</a></p>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

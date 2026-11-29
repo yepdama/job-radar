@@ -1,14 +1,14 @@
-import logging
+import html
 import requests
 from typing import List
 from models import JobListing
 from adapters.base import BaseJobAdapter
 
-logger = logging.getLogger(__name__)
-
 
 class GenericGreenhouseAdapter(BaseJobAdapter):
     """Reusable adapter for any company on Greenhouse ATS."""
+
+    full_board = True
 
     def __init__(self, company_name: str, board_token: str):
         super().__init__(company_name)
@@ -23,35 +23,31 @@ class GenericGreenhouseAdapter(BaseJobAdapter):
         }
         params = {"content": "true"}
 
-        try:
-            resp = requests.get(self.base_url, headers=headers, params=params, timeout=20)
-            if resp.status_code == 404:
-                return results
-            resp.raise_for_status()
-            data = resp.json()
-            jobs = data.get("jobs", [])
+        resp = requests.get(self.base_url, headers=headers, params=params, timeout=20)
+        resp.raise_for_status()
+        data = resp.json()
+        jobs = data["jobs"]
 
-            for j in jobs:
-                job_id = str(j.get("id"))
-                title = j.get("title", "")
-                loc = j.get("location", {}).get("name", "")
-                url = j.get("absolute_url", "")
-                updated = j.get("updated_at", "")
-                content = j.get("content", "")
+        for j in jobs:
+            job_id = str(j.get("id"))
+            title = j.get("title", "")
+            loc = j.get("location", {}).get("name", "")
+            url = j.get("absolute_url", "")
+            updated = j.get("updated_at", "")
+            # Greenhouse sends the description as escaped HTML
+            content = html.unescape(j.get("content") or "")
 
-                results.append(
-                    JobListing(
-                        id=job_id,
-                        company=self.company_name,
-                        title=title,
-                        location=loc,
-                        url=url,
-                        posted_date=updated,
-                        description_snippet="",
-                        full_description=content
-                    )
+            results.append(
+                JobListing(
+                    id=job_id,
+                    company=self.company_name,
+                    title=title,
+                    location=loc,
+                    url=url,
+                    posted_date=updated,
+                    description_snippet="",
+                    full_description=content
                 )
-        except Exception as e:
-            logger.error(f"Error fetching Greenhouse jobs for {self.company_name}: {e}")
+            )
 
         return results

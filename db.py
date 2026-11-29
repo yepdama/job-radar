@@ -1,6 +1,6 @@
 import sqlite3
 from datetime import datetime, timedelta
-from typing import List, Optional, Dict, Any, Tuple
+from typing import List, Optional, Dict, Any, Tuple, Iterable
 from pathlib import Path
 from models import JobListing
 
@@ -33,11 +33,25 @@ def init_db():
                 discovered_at TEXT NOT NULL
             )
         """)
-        # Ensure updated_at column exists
-        try:
-            conn.execute("ALTER TABLE jobs ADD COLUMN updated_at TEXT")
-        except sqlite3.OperationalError:
-            pass  # column already exists
+        # Add columns introduced after the first schema
+        for column in ("updated_at TEXT", "last_checked_at TEXT", "pending_alerts TEXT",
+                       "missed_scans INTEGER DEFAULT 0"):
+            try:
+                conn.execute(f"ALTER TABLE jobs ADD COLUMN {column}")
+            except sqlite3.OperationalError:
+                pass  # column already exists
+
+        # Latest scan result per company
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS scan_health (
+                company TEXT PRIMARY KEY,
+                checked_at TEXT NOT NULL,
+                status TEXT NOT NULL,
+                fetched INTEGER NOT NULL,
+                error TEXT,
+                last_count INTEGER
+            )
+        """)
 
         # Add indexes for fast querying
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status)")
@@ -54,7 +68,7 @@ def is_job_seen(dedupe_key: str) -> bool:
         return cur.fetchone() is not None
 
 
-def save_job(job: JobListing, status: str = "new") -> bool:
+def save_job(job: JobListing, status: str = "new", pending_alerts: Iterable[str] = ()) -> bool:
     """Save a job listing. Returns True if inserted, False if already exists."""
     if is_job_seen(job.dedupe_key):
         return False
@@ -63,8 +77,8 @@ def save_job(job: JobListing, status: str = "new") -> bool:
             INSERT INTO jobs (
                 dedupe_key, company, job_id, title, location, url,
                 posted_date, description_snippet, team, matched_skills,
-                match_reason, score, status, discovered_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                match_reason, score, status, discovered_at, updated_at, pending_alerts
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             job.dedupe_key,
             job.company,
@@ -80,7 +94,8 @@ def save_job(job: JobListing, status: str = "new") -> bool:
             job.score,
             status,
             job.discovered_at,
-            datetime.utcnow().isoformat()
+            datetime.utcnow().isoformat(),
+            ",".join(pending_alerts)
         ))
         conn.commit()
     return True
@@ -209,6 +224,8 @@ def cleanup_old_jobs(days: int = 90) -> int:
     Deletes unapplied / expired / archived jobs older than `days` days.
     IMPORTANT: NEVER deletes jobs where status is 'applied' or 'interviewing'.
     """
+    if days < 1:
+        raise ValueError(f"days must be at least 1, got {days}")
     cutoff_date = (datetime.utcnow() - timedelta(days=days)).isoformat()
     with get_db() as conn:
         cur = conn.cursor()
@@ -219,3 +236,90 @@ def cleanup_old_jobs(days: int = 90) -> int:
         """, (cutoff_date,))
         conn.commit()
         return cur.rowcount
+
+
+def get_pending_alerts() -> List[Dict[str, Any]]:
+    """Jobs still 'new' whose alert has not reached every channel."""
+    with get_db() as conn:
+        rows = conn.execute("""
+            SELECT * FROM jobs
+            WHERE status = 'new' AND pending_alerts <> ''
+            ORDER BY score DESC
+        """).fetchall()
+        return [dict(row) for row in rows]
+
+
+def set_pending_alerts(dedupe_key: str, channels: Iterable[str]):
+    with get_db() as conn:
+        conn.execute("UPDATE jobs SET pending_alerts = ? WHERE dedupe_key = ?",
+                     (",".join(channels), dedupe_key))
+
+
+def track_presence(company: str, seen_keys: Iterable[str], full_board: bool,
+                   close_after: int = 2) -> int:
+    """
+    Update stored jobs from one successful fetch. Returns how many were closed.
+    A seen job is open. On a full board, a 'new' job missing `close_after` times in a row is expired.
+    """
+    seen = set(seen_keys)
+    closed = 0
+    # An empty result proves nothing: boards also return nothing when they break
+    if not seen:
+        return closed
+    now = datetime.utcnow().isoformat()
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT dedupe_key, status, missed_scans FROM jobs WHERE company = ?", (company,)
+        ).fetchall()
+        for row in rows:
+            key = row["dedupe_key"]
+            if key in seen:
+                conn.execute("""
+                    UPDATE jobs SET missed_scans = 0,
+                        status = CASE WHEN status = 'expired' THEN 'new' ELSE status END
+                    WHERE dedupe_key = ?
+                """, (key,))
+            elif full_board and row["status"] == "new":
+                missed = (row["missed_scans"] or 0) + 1
+                status = "expired" if missed >= close_after else "new"
+                closed += status == "expired"
+                conn.execute(
+                    "UPDATE jobs SET missed_scans = ?, status = ?, updated_at = ? WHERE dedupe_key = ?",
+                    (missed, status, now, key))
+    return closed
+
+
+def record_health(company: str, fetched: int = 0, error: Optional[str] = None):
+    """Store the latest scan result. last_count keeps the last non-zero fetch."""
+    status = "failed" if error else "ok" if fetched else "empty"
+    with get_db() as conn:
+        conn.execute("""
+            INSERT INTO scan_health (company, checked_at, status, fetched, error, last_count)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(company) DO UPDATE SET
+                checked_at = excluded.checked_at, status = excluded.status,
+                fetched = excluded.fetched, error = excluded.error,
+                last_count = COALESCE(excluded.last_count, scan_health.last_count)
+        """, (company, datetime.utcnow().isoformat(), status, fetched, error, fetched or None))
+
+
+def get_companies() -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT company, count(*) AS jobs FROM jobs GROUP BY company ORDER BY company").fetchall()
+        return [dict(row) for row in rows]
+
+
+def get_all_health() -> List[Dict[str, Any]]:
+    """Latest scan result per company, problems first."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM scan_health ORDER BY status = 'ok', company").fetchall()
+        return [dict(row) for row in rows]
+
+
+def get_health_problems() -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM scan_health WHERE status <> 'ok' ORDER BY company").fetchall()
+        return [dict(row) for row in rows]

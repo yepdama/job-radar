@@ -1,8 +1,9 @@
 import logging
 import requests
-from typing import Dict, Any, List
+from typing import Dict, Any
+from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from db import get_db, update_job_status
+from db import get_db, init_db, update_job_status
 
 logger = logging.getLogger(__name__)
 
@@ -74,13 +75,14 @@ def verify_active_jobs(limit: int = 100, max_workers: int = 10) -> Dict[str, int
     Audits jobs currently in 'new' status and marks expired ones.
     Returns summary stats: {'checked': X, 'active': Y, 'expired': Z}.
     """
+    init_db()
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute("""
             SELECT dedupe_key, company, job_id, url, title 
             FROM jobs 
             WHERE status = 'new' 
-            ORDER BY discovered_at ASC 
+            ORDER BY last_checked_at ASC, discovered_at ASC 
             LIMIT ?
         """, (limit,))
         candidates = [dict(row) for row in cur.fetchall()]
@@ -109,6 +111,14 @@ def verify_active_jobs(limit: int = 100, max_workers: int = 10) -> Dict[str, int
             except Exception as e:
                 logger.error(f"Error verifying job {job.get('dedupe_key')}: {e}")
                 active_count += 1
+
+    # Stamp each audit so the next one starts with never-checked, then least recently checked
+    checked_at = datetime.utcnow().isoformat()
+    with get_db() as conn:
+        conn.executemany(
+            "UPDATE jobs SET last_checked_at = ? WHERE dedupe_key = ?",
+            [(checked_at, job["dedupe_key"]) for job in candidates]
+        )
 
     return {
         "checked": checked_count,
