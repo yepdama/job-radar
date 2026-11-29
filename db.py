@@ -35,7 +35,7 @@ def init_db():
         """)
         # Add columns introduced after the first schema
         for column in ("updated_at TEXT", "last_checked_at TEXT", "pending_alerts TEXT",
-                       "missed_scans INTEGER DEFAULT 0"):
+                       "missed_scans INTEGER DEFAULT 0", "alerted_on TEXT"):
             try:
                 conn.execute(f"ALTER TABLE jobs ADD COLUMN {column}")
             except sqlite3.OperationalError:
@@ -253,6 +253,17 @@ def set_pending_alerts(dedupe_key: str, channels: Iterable[str]):
     with get_db() as conn:
         conn.execute("UPDATE jobs SET pending_alerts = ? WHERE dedupe_key = ?",
                      (",".join(channels), dedupe_key))
+
+
+def mark_alerted(dedupe_key: str, day: str):
+    with get_db() as conn:
+        conn.execute("UPDATE jobs SET alerted_on = COALESCE(alerted_on, ?) WHERE dedupe_key = ?",
+                     (day, dedupe_key))
+
+
+def count_alerted_on(day: str) -> int:
+    with get_db() as conn:
+        return conn.execute("SELECT count(*) FROM jobs WHERE alerted_on = ?", (day,)).fetchone()[0]
 
 
 def track_presence(company: str, seen_keys: Iterable[str], full_board: bool,

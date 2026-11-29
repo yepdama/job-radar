@@ -11,7 +11,7 @@ async function api(path, options = {}) {
   const res = await fetch(path, {
     ...options,
     headers: { 'Content-Type': 'application/json', 'X-Job-Radar': '1' },
-  });
+  }).catch(() => { throw new Error('the dashboard is not running. Open the Job Radar shortcut, then reload.'); });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Request failed (${res.status})`);
   return data;
@@ -177,7 +177,7 @@ const PAGES = {
         try {
           await run();
         } catch (e) { showError(e); }
-        if (id !== 'stop') $(id).disabled = false;
+        $(id).disabled = false;
       };
     };
     action('scan', 'Scan all companies now? New matches are sent to your alert channels.', async () => {
@@ -193,12 +193,10 @@ const PAGES = {
       const data = await api('/api/cleanup?days=90', { method: 'POST' });
       toast(`Deleted ${data.deleted_count} jobs`);
     });
-    action('stop', 'Stop the dashboard? Open it again with the Job Radar shortcut.', async () => {
-      await api('/api/shutdown', { method: 'POST' });
-      toast('Dashboard stopped. You can close this tab.');
-    });
     await poll();
   },
 };
 
 PAGES[document.body.dataset.page]().catch(showError);
+// Tells the background server a dashboard tab is still open
+setInterval(() => fetch('/api/health').catch(() => {}), 60000);

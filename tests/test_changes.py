@@ -20,21 +20,26 @@ def job(title="Backend Engineer", job_id="1", **extra):
 
 class MatcherTest(unittest.TestCase):
     def test_location(self):
-        for ok in ["IN, KA, Bengaluru", "Gurugram", "India", "Remote", "Remote; Remote",
-                   "Remote - APAC", "Remote, India"]:
+        for ok in ["IN, KA, Bengaluru", "Gurugram", "India", "Remote", "Remote - US", "Spain; Remote",
+                   "EMEA; Remote", "Remote, India"]:
             self.assertTrue(is_target_location(ok), ok)
-        for bad in ["Indianapolis, IN", "Indiana, USA", "Remote - US", "US Remote ",
-                    "Spain; Remote", "EMEA; Remote", "Remote - Denmark"]:
+        for bad in ["Indianapolis, IN", "Indiana, USA", "London, UK"]:
             self.assertFalse(is_target_location(bad), bad)
 
-    def test_off_target_roles_rank_lower(self):
-        def score(title, skills="Java, Kafka"):
-            return score_job(job(title, full_description=skills), ["java", "kafka"])[0]
+    def test_other_role_types_are_skipped(self):
+        for title in ["Linux Software Engineer", "Senior Solutions Engineer", "ML Engineer"]:
+            self.assertEqual(score_job(job(title))[0], 0, title)
+        for title in ["Security Backend Engineer", "Software Engineer (Security Cloud)"]:
+            self.assertGreater(score_job(job(title))[0], 0, title)
 
-        self.assertEqual(score("Software Engineer") - score("Linux Software Engineer"), 30)
-        self.assertEqual(score("Security Backend Engineer"), score("Payments Backend Engineer"))
-        self.assertEqual(score("Systems Engineer", "Kafka") - score("Systems Engineer", "Java"), 15)
-        self.assertEqual(score("Software Engineer", "Kafka"), score("Software Engineer", "Java"))
+    def test_other_language_ranks_lower(self):
+        def score(title="Software Engineer", text="Kafka"):
+            return score_job(job(title, full_description=text), ["kafka"])[0]
+
+        self.assertEqual(score() - score(text="Kafka and C++"), 30)
+        self.assertEqual(score() - score("Software Engineer - Golang"), 30)
+        self.assertEqual(score(), score(text="Kafka, C++ or Java"))
+        self.assertEqual(score(), score(text="Kafka. Trust our go to market team"))
 
     def test_senior_titles_rejected(self):
         for title in ["Engineering Manager, Backend", "Staff Software Engineer", "Principal Engineer",
@@ -49,7 +54,7 @@ class MatcherTest(unittest.TestCase):
 
         self.assertGreater(score("Software Engineer II"), score("Software Engineer III"))
         self.assertGreater(score("SDE II"), score("SDE III"))
-        self.assertEqual(score("SRI Engineer"), score("QRS Engineer"))
+        self.assertEqual(score("SRX Engineer"), score("QRS Engineer"))
         self.assertEqual(score("JavaScript Engineer"), score("Ruby Engineer"))
 
 

@@ -29,12 +29,17 @@ Pass `-Time 21:30` for another time, and run it again after moving the project f
 - **Jobs:** search, filter and update status.
 - **Applications:** applied and interviewing.
 - **Sources:** latest scan result per company.
-- **Tools:** scan, check links, clean up, stop the dashboard.
+- **Tools:** scan, check links, clean up.
 
-After updating the code, stop the dashboard from **Tools** and open it again. For development:
+The server stops by itself 15 minutes after the last dashboard tab is closed. After updating the code, wait for that before opening it again. For development:
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app:app --reload --port 8000
 ```
+
+### Optional: Scan on GitHub Actions
+[.github/workflows/scan.yml](.github/workflows/scan.yml) runs daily around 7:53 PM IST and alerts only on jobs posted in the last 24 hours (sources that give just a date: today or yesterday). Add these repository secrets under **Settings → Secrets and variables → Actions**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `CONFIG_JSON` (the contents of `config.json`; personal details can be removed). Then use **Actions → Daily scan → Run workflow** to test it.
+
+The cloud scan keeps its own database in the Actions cache, so it does not update the PC dashboard. Once it works, run `Disable-ScheduledTask -TaskName "Job Radar Daily Scan"` and set `TELEGRAM_ENABLED=false` in the local `.env` to avoid duplicate alerts. PC scans have no age filter.
 
 ### 2. Run a CLI Check
 ```powershell
@@ -103,12 +108,13 @@ EMAIL_RECIPIENT=your_email@gmail.com
 
 1. **Unique Compound Key:** `company::job_id` (e.g. `stripe::12345` vs `mongodb::12345`).
 2. **Primary Key Constraint:** Enforced directly in SQLite (`jobs.db`).
-3. **Alert Delivery:** Each channel is alerted once per stored job. A failed send is retried on later scans while the job is still `new`. A job removed by cleanup and found again counts as new.
+3. **Daily Alerts:** At most 8 jobs a day are sent, the highest scores among those first found that day. The rest stay on the dashboard. A failed send is retried only by a later scan on the same day.
 4. **Closing Postings:** On Greenhouse, Lever, Ashby and PhonePe, a `new` job missing from two successful scans in a row is marked `expired`. It returns to `new` if it reappears.
 5. **Source Health:** Companies whose last scan failed or returned nothing are listed after each scan and on the Sources page.
-6. **Experience:** Each year a posting asks for beyond `candidate.years_of_experience` (default 3) lowers its score by 10.
-7. **Role Type:** Titles such as sales, support, security, machine learning or kernel lose 30 points unless they say Java or backend. A non-software title that matches only Java or Python loses 15.
-8. **Remote:** Remote roles tied to another region, such as "Remote - US", are rejected.
+6. **Experience:** Each year between `candidate.years_of_experience` (default 3) and what a posting asks for, above or below, lowers its score by 10. An entry-level title with no stated years loses 20.
+7. **Language:** A role built on another language, with Java and Python absent, loses 30.
+8. **Excluded Roles:** Sales, support, security, SRE, machine learning, kernel, embedded and similar titles are skipped unless they say Java or backend.
+9. **Remote:** Remote roles from any country are accepted.
 
 ---
 

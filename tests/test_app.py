@@ -44,6 +44,11 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(requests.get(self.url + "/api/companies").json()["companies"],
                          [{"company": "X", "jobs": 1}])
 
+    def test_idle_server_is_told_to_stop(self):
+        server = type("Server", (), {"should_exit": False})()
+        app.idle_watchdog(server, idle_minutes=2, tick=0)
+        self.assertTrue(server.should_exit)
+
     def test_other_websites_cannot_change_data(self):
         status = f"{self.url}/api/jobs/x::1/status"
         body = {"status": "applied"}

@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -11,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import db
 import main
 from adapters import GenericGreenhouseAdapter, GenericLeverAdapter, QualcommAdapter
-from matcher import extract_required_years, score_job
+from matcher import extract_experience, score_job
 from models import JobListing
 from notifier import Notifier
 
@@ -115,7 +116,9 @@ class ExperienceTest(unittest.TestCase):
             ("SDE 2", ""): None,
         }
         for (title, description), expected in cases.items():
-            self.assertEqual(extract_required_years(title, description), expected, (title, description))
+            self.assertEqual(extract_experience(title, description)[0], expected, (title, description))
+        self.assertEqual(extract_experience("Engineer (1 to 3)"), (1, 3))
+        self.assertEqual(extract_experience("Engineer", "0-2 years of experience"), (0, 2))
 
     def test_shortfall_lowers_score(self):
         def score(years, candidate=3.0):
@@ -124,6 +127,15 @@ class ExperienceTest(unittest.TestCase):
 
         self.assertEqual(score(2) - score(5), 20)
         self.assertEqual(score(5, candidate=6), score(2, candidate=6))
+
+    def test_junior_roles_rank_lower(self):
+        def score(title, text=""):
+            return score_job(job(title=title, full_description=text), ["nomatch"], 3.0)[0]
+
+        base = score("Software Engineer")
+        self.assertEqual(base - score("Software Engineer", "0-2 years of experience"), 10)
+        self.assertEqual(score("Software Engineer", "1-4 years of experience"), base)
+        self.assertEqual(base - score("Software Engineer I"), 20)
 
 
 class RescreenTest(TempDb):
@@ -152,13 +164,13 @@ class AlertTest(TempDb):
             return response(status=500 if "telegram" in url else 200)
 
         with patch("notifier.requests.post", post), self.assertLogs("notifier") as logs:
-            main.retry_pending_alerts(notifier, set())
+            main.send_daily_alerts(notifier)
         self.assertEqual(self.row()["pending_alerts"], "telegram")
         self.assertNotIn("secret-token", "".join(logs.output))
 
         sent.clear()
         with patch("notifier.requests.post", return_value=response()) as ok:
-            main.retry_pending_alerts(notifier, set())
+            main.send_daily_alerts(notifier)
         self.assertEqual(ok.call_count, 1)
         self.assertNotIn("parse_mode", ok.call_args.kwargs["json"])
         self.assertEqual(db.get_pending_alerts(), [])
@@ -168,9 +180,33 @@ class AlertTest(TempDb):
             db.save_job(job(i), pending_alerts=["telegram"])
         with patch("notifier.requests.post", return_value=response(status=429)) as post, \
                 self.assertLogs("notifier"):
-            main.retry_pending_alerts(Notifier({}), set())
+            main.send_daily_alerts(Notifier({}))
         self.assertEqual(post.call_count, 1)
         self.assertEqual(len(db.get_pending_alerts()), 2)
+
+    def test_sends_todays_best_eight_per_day(self, _sleep):
+        for i in range(10):
+            db.save_job(job(str(i), score=50 + i), pending_alerts=["telegram"])
+        db.save_job(job("old", score=99, discovered_at="2020-01-01T00:00:00"), pending_alerts=["telegram"])
+        with patch("notifier.requests.post", return_value=response()) as post:
+            main.send_daily_alerts(Notifier({}))
+            main.send_daily_alerts(Notifier({}))
+        self.assertEqual(post.call_count, 8)
+        self.assertEqual({r["job_id"] for r in db.get_pending_alerts()}, {"0", "1"})
+
+
+class RecentOnlyTest(unittest.TestCase):
+    def test_every_source_date_format(self):
+        now = datetime(2026, 11, 29, 20, 0).astimezone()
+        ago = now - timedelta(hours=23)
+        recent = [ago.isoformat(), str(int(ago.timestamp() * 1000)), "2026-11-28",
+                  "2026-11-28T00:00:00.000+0000", "November 28, 2026"]
+        old = [(now - timedelta(hours=25)).isoformat(), "2026-11-27",
+               "2026-11-27T00:00:00.000+0000", "November  7, 2026", "", None, "Posted Today"]
+        for value in recent:
+            self.assertTrue(main.posted_within(value, 24, now), value)
+        for value in old:
+            self.assertFalse(main.posted_within(value, 24, now), value)
 
 
 class PresenceTest(TempDb):

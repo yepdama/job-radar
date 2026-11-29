@@ -2,7 +2,7 @@ import json
 import sys
 import time
 import argparse
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from dotenv import load_dotenv
 from rich.console import Console
@@ -11,7 +11,8 @@ from rich.table import Table
 
 from db import (
     init_db, save_job, get_jobs_filtered, update_job_status, get_pending_alerts,
-    set_pending_alerts, track_presence, record_health, get_health_problems
+    set_pending_alerts, track_presence, record_health, get_health_problems,
+    mark_alerted, count_alerted_on
 )
 from matcher import score_job, filter_reason
 from models import JobListing
@@ -28,6 +29,8 @@ from adapters import (
     GenericAshbyAdapter
 )
 
+DAILY_ALERT_LIMIT = 8
+
 console = Console()
 BASE_DIR = Path(__file__).parent
 CONFIG_PATH = BASE_DIR / "config.json"
@@ -41,26 +44,62 @@ def load_config() -> dict:
     return {}
 
 
-def deliver_alert(notifier: Notifier, job: JobListing, pending: list, down: set):
-    """Send what is still pending. A channel that fails once is left alone until the next cycle."""
+def local_day(utc_iso: str) -> date:
+    return datetime.fromisoformat(utc_iso).replace(tzinfo=timezone.utc).astimezone().date()
+
+
+def posted_within(posted: str, hours: int, now: datetime = None) -> bool:
+    """
+    True if a posting date is at most `hours` old. Sources that give only a day
+    are compared by day (24 hours = today or yesterday). Unknown dates are False.
+    """
+    now = now or datetime.now().astimezone()
+    text = (posted or "").strip()
+    try:
+        if text.isdigit():  # Lever: milliseconds since 1970
+            when = datetime.fromtimestamp(int(text) / 1000, timezone.utc)
+        elif text[:1].isalpha():  # Amazon: "November 16, 2026"
+            when = datetime.strptime(text, "%B %d, %Y")
+        else:
+            when = datetime.fromisoformat(text)
+    except (ValueError, OverflowError, OSError):
+        return False
+    if (when.hour, when.minute, when.second) == (0, 0, 0):
+        return when.date() >= (now - timedelta(hours=hours)).date()
+    return now - when.astimezone() <= timedelta(hours=hours)
+
+
+def send_daily_alerts(notifier: Notifier):
+    """
+    Alert the best-scoring jobs found today, at most DAILY_ALERT_LIMIT per day.
+    Anything older is dropped from the queue and stays visible on the dashboard.
+    A failed channel is tried again only by a later scan on the same day.
+    """
+    today = date.today()
+    sent = count_alerted_on(today.isoformat())
     ready = notifier.channels()
-    attempt = [c for c in pending if c in ready and c not in down]
-    if not attempt:
-        return
-    failed = notifier.send_alert(job, attempt)
-    down.update(failed)
-    set_pending_alerts(job.dedupe_key, [c for c in pending if c not in attempt or c in failed])
-
-
-def retry_pending_alerts(notifier: Notifier, down: set):
-    for row in get_pending_alerts():
+    down: set = set()
+    for row in get_pending_alerts():  # best score first
+        key = row["dedupe_key"]
+        if local_day(row["discovered_at"]) != today:
+            set_pending_alerts(key, [])
+            continue
+        pending = row["pending_alerts"].split(",")
+        attempt = [c for c in pending if c in ready and c not in down]
+        if not attempt or (not row["alerted_on"] and sent >= DAILY_ALERT_LIMIT):
+            continue
         job = JobListing(
             id=row["job_id"], company=row["company"], title=row["title"],
             location=row["location"] or "", url=row["url"], posted_date=row["posted_date"],
             score=row["score"],
             matched_skills=[s for s in (row["matched_skills"] or "").split(", ") if s]
         )
-        deliver_alert(notifier, job, row["pending_alerts"].split(","), down)
+        failed = notifier.send_alert(job, attempt)
+        down.update(failed)
+        set_pending_alerts(key, [c for c in pending if c not in attempt or c in failed])
+        if len(failed) < len(attempt):
+            sent += not row["alerted_on"]
+            mark_alerted(key, today.isoformat())
 
 
 def rescreen(apply: bool = False) -> list:
@@ -89,7 +128,8 @@ def report_health():
     console.print(table)
 
 
-def run_monitoring_cycle(config: dict, query: str = "Java", location: str = "India"):
+def run_monitoring_cycle(config: dict, query: str = "Java", location: str = "India",
+                         max_age_hours: int = None):
     notifier = Notifier(config)
     min_score = config.get("min_relevance_score", 40.0)
 
@@ -120,8 +160,6 @@ def run_monitoring_cycle(config: dict, query: str = "Java", location: str = "Ind
     total_discovered = 0
     new_matched_jobs = []
     candidate_years = config.get("candidate", {}).get("years_of_experience")
-    down_channels: set = set()
-    retry_pending_alerts(notifier, down_channels)
 
     for adapter in adapters:
         console.print(f"\n[cyan]🔍 Checking {adapter.company_name}...[/cyan]")
@@ -140,10 +178,10 @@ def run_monitoring_cycle(config: dict, query: str = "Java", location: str = "Ind
 
                 # Only store and alert if the job meets the minimum relevance score
                 if score >= min_score:
-                    channels = notifier.channels()
-                    if save_job(job, pending_alerts=channels):
+                    # Older postings are stored without an alert, so they are not fetched again
+                    recent = max_age_hours is None or posted_within(job.posted_date, max_age_hours)
+                    if save_job(job, pending_alerts=notifier.channels() if recent else []) and recent:
                         new_matched_jobs.append(job)
-                        deliver_alert(notifier, job, channels, down_channels)
 
             closed = track_presence(
                 adapter.company_name, [j.dedupe_key for j in jobs], adapter.full_board)
@@ -153,6 +191,9 @@ def run_monitoring_cycle(config: dict, query: str = "Java", location: str = "Ind
         except Exception as e:
             console.print(f"  [red]❌ Failed fetching from {adapter.company_name}: {escape(str(e))}[/red]")
             record_health(adapter.company_name, error=str(e)[:300] or type(e).__name__)
+
+    # Alerts go out after every board is read, so the daily limit picks the best of all of them
+    send_daily_alerts(notifier)
 
     # Display Results in a Beautiful Table
     table = Table(title=f"🎯 Relevant Java Backend Jobs Found (Min Score: {min_score})", show_header=True, header_style="bold magenta")
@@ -201,6 +242,8 @@ def main():
     parser.add_argument("--rescreen", action="store_true", help="List stored 'new' jobs the current rules reject")
     parser.add_argument("--apply", action="store_true", help="With --rescreen, archive those jobs")
     parser.add_argument("--log", type=str, help="Write all output to this file (used by the scheduled task)")
+    parser.add_argument("--max-age-hours", type=int,
+                        help="Only alert on jobs posted this recently (used by the GitHub scan)")
     args = parser.parse_args()
     if args.log:
         log_to_file(Path(args.log))
@@ -218,11 +261,11 @@ def main():
     if args.loop > 0:
         console.print(f"[bold green]Starting Job Radar Daemon (running every {args.loop} minutes)...[/bold green]")
         while True:
-            run_monitoring_cycle(config, query=args.query, location=args.location)
+            run_monitoring_cycle(config, args.query, args.location, args.max_age_hours)
             console.print(f"\nSleeping for {args.loop} minutes. Press Ctrl+C to stop.")
             time.sleep(args.loop * 60)
     else:
-        run_monitoring_cycle(config, query=args.query, location=args.location)
+        run_monitoring_cycle(config, args.query, args.location, args.max_age_hours)
 
 
 if __name__ == "__main__":

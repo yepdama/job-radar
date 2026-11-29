@@ -9,10 +9,6 @@ TARGET_LOCATIONS = [
     "hyderabad", "pune", "mumbai", "chennai"
 ]
 
-# Words that do not tie a remote role to one region
-OPEN_REMOTE_WORDS = re.compile(
-    r"\b(remote|virtual|anywhere|global|worldwide|apac|asia|work from home|wfh|hybrid|fully)\b")
-
 # Core Java Backend & Distributed Systems Skills
 CORE_BACKEND_SKILLS = [
     "java", "spring", "spring boot", "spring webflux", "webflux", "reactive",
@@ -47,34 +43,47 @@ RELEVANT_TEAMS = [
 DEFAULT_YEARS_EXPERIENCE = 3.0
 POINTS_PER_MISSING_YEAR = 10.0
 
-# "(3-5)", "(5-7) YOE", "(1 to 3)", "5+ years"
+# "(3-5)", "(5-7) YOE", "(1 to 3)", "5+ years"; group 2 is the top of a range
 TITLE_YEARS = re.compile(
-    r"\b(\d{1,2})\s*(?:(?:-|–|to)\s*\d{1,2}\s*\+?\s*(?:\)|years?|yrs?|yoe)|\+?\s*(?:years?|yrs?|yoe)\b)")
+    r"\b(\d{1,2})\s*(?:(?:-|–|to)\s*(\d{1,2})\s*\+?\s*(?:\)|years?|yrs?|yoe)|\+?\s*(?:years?|yrs?|yoe)\b)")
+RANGE_END = r"\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*(\d{1,2})\s*\+?\s*)?"
 JD_YEARS = [re.compile(p) for p in (
     # "5+ years of ... experience"
-    r"\b(\d{1,2})(?:\.\d)?\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs?)\b.{0,80}?\bexperience\b",
+    r"\b(\d{1,2})(?:\.\d)?" + RANGE_END + r"(?:years?|yrs?)\b.{0,80}?\bexperience\b",
     # "Experience: 4-6 years"
-    r"\bexperience\b[^\d]{0,30}?\b(\d{1,2})(?:\.\d)?\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs?)\b",
+    r"\bexperience\b[^\d]{0,30}?\b(\d{1,2})(?:\.\d)?" + RANGE_END + r"(?:years?|yrs?)\b",
 )]
 OPTIONAL_MARKERS = ("preferred", "nice to have", "a plus", "bonus")
 
-# shortcut: fixed list for a Java backend search; move to config.json if the target changes
+ENTRY_TITLES = re.compile(
+    r"\b(sde[ -]?(?:i|1)|(?:software (?:dev(?:elopment)? )?)?engineer[ -](?:i|1)|new grad|"
+    r"(?:university )?graduate|fresher|trainee|apprentice)\b")
+ENTRY_PENALTY = 20.0
+
+# shortcut: fixed lists for a Java backend search; move to config.json if the target changes
 OFF_TARGET_TITLES = re.compile(
     r"\b(sales|solutions? (?:architect|engineer)|consult(?:ing|ant)|support|security|detection|sre|"
     r"site reliability|machine learning|ml|kernel|linux|embedded|firmware|hardware|wlan|camera|"
     r"thermal|front[ -]?end)\b")
-OFF_TARGET_PENALTY = 30.0
-# Outside software titles, matching only these is usually a boilerplate language list
-SOFTWARE_TITLES = re.compile(r"\b(software (?:dev(?:elopment)? )?(?:engineer|developer)|sde)\b")
-LANGUAGE_SKILLS = {"java", "python"}
-LANGUAGE_ONLY_PENALTY = 15.0
+OWN_LANGUAGES = re.compile(r"\b(java|python)\b")
+OTHER_LANGUAGES = r"c\+\+|c#|\.net|golang|ruby|rust|php|scala|typescript"
+TITLE_OTHER_LANGUAGE = re.compile(
+    rf"(?<![\w+#])({OTHER_LANGUAGES}|go(?![ -]to)|javascript|node(?:\.js)?|react|angular|"
+    rf"kotlin|swift|ios|android)(?![\w+#])")
+# "go", "swift" and the like are ordinary words in a description, so fewer names are searched there
+TEXT_OTHER_LANGUAGE = re.compile(rf"(?<![\w+#])({OTHER_LANGUAGES})(?![\w+#])")
+OTHER_LANGUAGE_PENALTY = 30.0
 
 
-def extract_required_years(title: str, description: str = "") -> Optional[int]:
-    """Minimum years of experience a posting asks for, or None if it does not say."""
+def extract_experience(title: str, description: str = "") -> Tuple[Optional[int], Optional[int]]:
+    """(minimum, maximum) years a posting asks for. None where it does not say."""
+    def years(match):
+        low, high = match.group(1), match.group(2)
+        return int(low), int(high) if high else None
+
     match = TITLE_YEARS.search(title.lower())
     if match:
-        return int(match.group(1))
+        return years(match)
     # The first firm requirement is the headline one; later ones are usually extras
     for sentence in re.split(r"[;\n•]|\.(?!\d)", description.lower()):
         if any(marker in sentence for marker in OPTIONAL_MARKERS):
@@ -82,8 +91,19 @@ def extract_required_years(title: str, description: str = "") -> Optional[int]:
         for pattern in JD_YEARS:
             match = pattern.search(sentence)
             if match and int(match.group(1)) <= 20:
-                return int(match.group(1))
-    return None
+                return years(match)
+    return None, None
+
+
+def other_language(title: str, description: str) -> Optional[str]:
+    """A language the role is built on instead of Java or Python, if any."""
+    title, description = title.lower(), description.lower()
+    if OWN_LANGUAGES.search(title):
+        return None
+    match = TITLE_OTHER_LANGUAGE.search(title)
+    if not match and not OWN_LANGUAGES.search(description):
+        match = TEXT_OTHER_LANGUAGE.search(description)
+    return match.group(1) if match else None
 
 
 def clean_html(raw_html: Optional[str]) -> str:
@@ -108,9 +128,9 @@ def is_target_location(location: str) -> bool:
     if any(re.search(rf"\b{city}\b", loc) for city in TARGET_LOCATIONS):
         return True
 
-    # Remote counts only when no other region is named: "Remote - US" is closed to India
+    # Remote roles are accepted from any country
     if "remote" in loc or "virtual" in loc:
-        return not re.search(r"[a-z]", OPEN_REMOTE_WORDS.sub("", loc))
+        return True
 
     return False
 
@@ -126,6 +146,13 @@ def filter_reason(title: str, location: str) -> Optional[str]:
     for neg in EXCLUSION_KEYWORDS:
         if re.search(r'\b' + re.escape(neg) + r'\b', checked_title):
             return f"Filtered: Excluded role ({neg})"
+
+    # Other kinds of role, unless the title itself says Java or backend
+    if not re.search(r"\b(java|back[ -]?end)\b", checked_title):
+        # Brackets often hold product names, such as "(Security Cloud)"
+        other = OFF_TARGET_TITLES.search(re.sub(r"\([^)]*\)", "", checked_title))
+        if other:
+            return f"Filtered: Other role type ({other.group(1)})"
     return None
 
 
@@ -188,31 +215,33 @@ def score_job(job: JobListing, target_keywords: List[str] = None,
     # Cap score at 100
     final_score = min(score, 100.0)
 
-    # 5. Rank down other kinds of role, unless the title itself says Java or backend
-    off_target = None
-    if not re.search(r"\b(java|back[ -]?end)\b", title_lower):
-        # Brackets often hold product names, such as "(Security Cloud)"
-        off_target = OFF_TARGET_TITLES.search(re.sub(r"\([^)]*\)", "", title_lower))
-        if off_target:
-            final_score -= OFF_TARGET_PENALTY
-        if (matched_skills and set(matched_skills) <= LANGUAGE_SKILLS
-                and not SOFTWARE_TITLES.search(title_lower)):
-            final_score -= LANGUAGE_ONLY_PENALTY
-
-    # 6. Rank down roles asking for more experience than the candidate has
-    required = extract_required_years(job.title, description)
+    warnings = []
     if candidate_years is None:
         candidate_years = DEFAULT_YEARS_EXPERIENCE
-    shortfall = max(0.0, (required or 0) - candidate_years)
-    final_score = max(final_score - shortfall * POINTS_PER_MISSING_YEAR, 0.0)
+
+    # 5. Rank down roles built on another language
+    language = other_language(job.title, description)
+    if language:
+        final_score -= OTHER_LANGUAGE_PENALTY
+        warnings.append(f"Other language ({language})")
+
+    # 6. Rank down roles asking for more, or less, experience than the candidate has
+    low, high = extract_experience(job.title, description)
+    if low is not None and low > candidate_years:
+        final_score -= (low - candidate_years) * POINTS_PER_MISSING_YEAR
+        warnings.append(f"Asks {low}+ yrs")
+    elif high is not None and high < candidate_years:
+        final_score -= (candidate_years - high) * POINTS_PER_MISSING_YEAR
+        warnings.append(f"Asks {low}-{high} yrs")
+    elif low is None and candidate_years >= 2 and ENTRY_TITLES.search(title_lower):
+        final_score -= ENTRY_PENALTY
+        warnings.append("Entry level")
+    final_score = max(final_score, 0.0)
 
     # Format concise match summary
     skills_str = ", ".join(matched_skills[:4]) if matched_skills else "General Backend"
     team_str = job.team or "Platform"
     match_reason = f"Skills: [{skills_str}] | {team_str}"
-    if off_target:
-        match_reason = f"Other role type ({off_target.group(1)}) | {match_reason}"
-    if shortfall:
-        match_reason = f"Asks {required}+ yrs | {match_reason}"
+    match_reason = " | ".join(warnings + [match_reason])
 
     return final_score, matched_skills, match_reason

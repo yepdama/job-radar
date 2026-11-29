@@ -33,7 +33,7 @@ class GenericGreenhouseAdapter(BaseJobAdapter):
             title = j.get("title", "")
             loc = j.get("location", {}).get("name", "")
             url = j.get("absolute_url", "")
-            updated = j.get("updated_at", "")
+            posted = j.get("first_published") or j.get("updated_at", "")
             # Greenhouse sends the description as escaped HTML
             content = html.unescape(j.get("content") or "")
 
@@ -44,7 +44,7 @@ class GenericGreenhouseAdapter(BaseJobAdapter):
                     title=title,
                     location=loc,
                     url=url,
-                    posted_date=updated,
+                    posted_date=posted,
                     description_snippet="",
                     full_description=content
                 )

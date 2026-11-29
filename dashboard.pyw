@@ -1,4 +1,7 @@
-"""Opens the dashboard, starting the server in the background if it is not running."""
+"""
+Opens the dashboard, starting the server in the background if it is not running.
+The server stops by itself 15 minutes after the last dashboard tab is closed.
+"""
 import ctypes
 import json
 import os
@@ -40,10 +43,12 @@ def main():
     sys.stdout = sys.stderr = open(log, "w", encoding="utf-8", buffering=1)
     try:
         import uvicorn
-        from app import app
+        from app import app, idle_watchdog
 
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000))
         threading.Thread(target=open_when_ready, daemon=True).start()
-        uvicorn.run(app, host="127.0.0.1", port=8000)
+        threading.Thread(target=idle_watchdog, args=(server,), daemon=True).start()
+        server.run()
     except BaseException as e:  # uvicorn exits through SystemExit when the port is taken
         print(f"Dashboard stopped: {e!r}")
         ctypes.windll.user32.MessageBoxW(

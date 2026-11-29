@@ -1,6 +1,7 @@
 import math
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Literal, Optional
 from fastapi import FastAPI, Query, HTTPException, Request
@@ -22,6 +23,8 @@ PAGES = {"/": "overview", "/jobs": "jobs", "/applications": "applications",
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    global request_count
+    request_count += 1
     # Another website can send a plain POST to localhost, but cannot add this header
     if request.method not in ("GET", "HEAD") and request.headers.get("x-job-radar") != "1":
         return JSONResponse({"detail": "Missing X-Job-Radar header"}, status_code=403)
@@ -35,6 +38,7 @@ async def guard(request: Request, call_next):
 # Blocks websites that point their own domain at this machine (DNS rebinding)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
+request_count = 0
 scan_in_progress = False
 scan_error: Optional[str] = None
 
@@ -147,13 +151,15 @@ def trigger_cleanup(days: int = Query(90, ge=1)):
     return {"status": "ok", "deleted_count": deleted}
 
 
-@app.post("/api/shutdown")
-def shutdown():
-    if scan_in_progress:
-        raise HTTPException(status_code=409, detail="A scan is running. Stop the dashboard after it finishes.")
-    # Delayed so this response reaches the browser first
-    threading.Timer(0.5, os._exit, args=(0,)).start()
-    return {"status": "stopping"}
+def idle_watchdog(server, idle_minutes: int = 15, tick: float = 60):
+    """Stop the server after idle_minutes without a request. An open page pings every minute."""
+    seen, idle = -1, 0
+    while idle < idle_minutes:
+        time.sleep(tick)
+        # Counting ticks, not clock time, so a sleeping PC does not count as idle
+        idle = idle + 1 if request_count == seen and not scan_in_progress else 0
+        seen = request_count
+    server.should_exit = True
 
 
 def _page(name: str):
